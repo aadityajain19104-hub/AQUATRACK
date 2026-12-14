@@ -1,0 +1,98 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: aquatrack-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-aquatrack}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-aquatrack_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-aquatrack}
+    ports:
+      - "${POSTGRES_PORT:-5433}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-aquatrack} -d ${POSTGRES_DB:-aquatrack}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: aquatrack-backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PORT: ${PORT:-4000}
+      NODE_ENV: ${NODE_ENV:-development}
+      DATABASE_URL: ${DATABASE_URL:-postgresql://aquatrack:aquatrack_dev_password@postgres:5432/aquatrack?schema=public}
+      JWT_SECRET: ${JWT_SECRET:-replace_with_a_long_random_secret_in_env}
+      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-1d}
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:3000}
+      ADMIN_NAME: ${ADMIN_NAME:-AquaTrack Admin}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@aquatrack.local}
+      ADMIN_PHONE: ${ADMIN_PHONE:-+919876543210}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-replace_with_admin_password}
+      SECURITY_DEPOSIT_AMOUNT: ${SECURITY_DEPOSIT_AMOUNT:-500}
+      PRICE_NEW_CAMPER: ${PRICE_NEW_CAMPER:-150}
+      PRICE_EXCHANGE: ${PRICE_EXCHANGE:-40}
+      PRICE_REFILL: ${PRICE_REFILL:-30}
+    ports:
+      - "${PORT:-4000}:4000"
+    volumes:
+      - backend_uploads:/app/uploads
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      target: production
+      args:
+        VITE_API_URL: ${VITE_API_URL:-http://localhost:4000}
+        VITE_SOCKET_URL: ${VITE_SOCKET_URL:-http://localhost:4000}
+        VITE_DEFAULT_MAP_LAT: ${VITE_DEFAULT_MAP_LAT:-26.9124}
+        VITE_DEFAULT_MAP_LNG: ${VITE_DEFAULT_MAP_LNG:-75.7873}
+    container_name: aquatrack-frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "3000:80"
+
+  postgres_test:
+    profiles: ["test"]
+    image: postgres:16-alpine
+    container_name: aquatrack-postgres-test
+    environment:
+      POSTGRES_USER: aquatrack
+      POSTGRES_PASSWORD: aquatrack_test_password
+      POSTGRES_DB: aquatrack_test
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aquatrack -d aquatrack_test"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend_test:
+    profiles: ["test"]
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    depends_on:
+      postgres_test:
+        condition: service_healthy
+    environment:
+      NODE_ENV: test
+      DATABASE_URL: postgresql://aquatrack:aquatrack_test_password@postgres_test:5432/aquatrack_test?schema=public
+      JWT_SECRET: test_jwt_secret
+      ADMIN_EMAIL: admin@aquatrack.local
+      ADMIN_PASSWORD: test_admin_password
+    command: ["npm", "test"]
+
+volumes:
+  postgres_data:
+  backend_uploads:

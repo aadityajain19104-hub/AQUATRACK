@@ -1,0 +1,148 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  USER
+  ADMIN
+}
+
+enum DepositTransactionType {
+  PAY
+  DEDUCT
+}
+
+enum CamperStatus {
+  AVAILABLE
+  ASSIGNED
+  DAMAGED
+}
+
+enum OrderType {
+  NEW_CAMPER
+  EXCHANGE
+  REFILL
+}
+
+enum OrderStatus {
+  REQUESTED
+  CONFIRMED
+  EN_ROUTE
+  DELIVERED
+  CANCELLED
+}
+
+enum MessageSender {
+  USER
+  SYSTEM
+  ADMIN
+}
+
+enum MessageType {
+  ACTION
+  STATUS
+  INVOICE
+}
+
+model User {
+  id                  String               @id @default(uuid())
+  name                String
+  phone               String
+  email               String               @unique
+  passwordHash        String
+  role                Role                 @default(USER)
+  depositPaid         Boolean              @default(false)
+  depositAmount       Int                  @default(500)
+  depositBalance      Int                  @default(0)
+  lastUsedLat         Float?
+  lastUsedLng         Float?
+  lastUsedLabel       String?
+  createdAt           DateTime             @default(now())
+  depositTransactions DepositTransaction[]
+  assignedCampers     Camper[]
+  camperHistory       CamperHistory[]
+  orders              Order[]
+  chatMessages        ChatMessage[]
+}
+
+model DepositTransaction {
+  id           String                 @id @default(uuid())
+  userId       String
+  user         User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type         DepositTransactionType
+  amount       Int
+  balanceAfter Int
+  reason       String
+  createdAt    DateTime               @default(now())
+
+  @@index([userId, createdAt])
+}
+
+model Camper {
+  id               String          @id @default(uuid())
+  qrCode           String
+  status           CamperStatus    @default(AVAILABLE)
+  assignedToUserId String?
+  assignedToUser   User?           @relation(fields: [assignedToUserId], references: [id], onDelete: SetNull)
+  assignedAt       DateTime?
+  createdAt        DateTime        @default(now())
+  history          CamperHistory[]
+  orders           Order[]
+}
+
+model CamperHistory {
+  id         String    @id @default(uuid())
+  camperId   String
+  camper     Camper    @relation(fields: [camperId], references: [id], onDelete: Cascade)
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  assignedAt DateTime  @default(now())
+  returnedAt DateTime?
+
+  @@index([camperId, assignedAt])
+  @@index([userId])
+}
+
+model Order {
+  id            String      @id @default(uuid())
+  userId        String
+  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  camperId      String?
+  camper        Camper?     @relation(fields: [camperId], references: [id], onDelete: SetNull)
+  type          OrderType
+  status        OrderStatus @default(REQUESTED)
+  amount        Int         @default(40)
+  locationLat   Float
+  locationLng   Float
+  locationLabel String
+  lastUsedLat   Float?
+  lastUsedLng   Float?
+  reachedAt     DateTime?
+  invoiceUrl    String?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+  chatMessages  ChatMessage[]
+
+  @@index([userId, createdAt])
+  @@index([status])
+}
+
+model ChatMessage {
+  id          String        @id @default(uuid())
+  userId      String
+  user        User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  orderId     String?
+  order       Order?        @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  sender      MessageSender
+  messageType MessageType
+  body        String?
+  invoiceUrl  String?
+  createdAt   DateTime      @default(now())
+
+  @@index([userId, createdAt])
+}
